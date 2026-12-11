@@ -20,6 +20,7 @@ Dockerfile                      # Caddy resmi + plugin rate limit
 Caddyfile.example               # template daftar domain -> port app (masuk git)
 Caddyfile                       # config asli per server, salinan template (di-.gitignore)
 NONAKTIFKAN-NGINX.md            # mematikan nginx permanen supaya port 80/443 kosong
+*.sh                            # skrip praktis, lihat bagian "Skrip" di bawah
 ```
 
 Caddy hanya membaca `Caddyfile`. File itu tidak masuk git karena domain dan port
@@ -29,6 +30,27 @@ Seluruh folder ini dipasang ke container sebagai `/etc/caddy` (read-only), jadi 
 di perintah `caddy reload` adalah file `Caddyfile` di folder ini. Sengaja folder, bukan file
 Caddyfile saja: hasil edit lewat `sed -i` atau vim tidak terbaca saat reload kalau yang dipasang
 hanya satu file.
+
+## Skrip
+
+Jalankan dari folder ini (misal `cd /opt/caddy-proxy`). Skrip yang perlu root memakai `sudo`
+sendiri kalau dijalankan bukan sebagai root.
+
+| Skrip | Fungsi |
+|---|---|
+| `./status.sh` | Ringkasan: siapa yang memakai port 80/443, nginx, certbot, Caddy, mode tes/produksi, Caddyfile valid atau tidak, dan jawaban tiap domain. Hanya membaca. |
+| `./valid.sh` | Cek Caddyfile tanpa me-reload. |
+| `./reload.sh` | Cek Caddyfile, lalu terapkan tanpa downtime. Kalau tidak valid, config lama tetap dipakai. |
+| `./stop-nginx.sh` | Pindah ke Caddy: cek Caddyfile (harus valid dan bukan mode tes), matikan nginx dan timer certbot permanen, lalu Caddy memakai port 80/443. Minta konfirmasi; `-y` untuk melewati. |
+| `./start-nginx.sh` | Kembali ke nginx: cek config nginx (`nginx -t`), hentikan Caddy, nyalakan nginx dan timer certbot lagi. Minta konfirmasi; `-y` untuk melewati. |
+| `./logs.sh` | Log Caddy. `./logs.sh error` hanya masalah, `./logs.sh sertifikat` proses sertifikat, `./logs.sh 429` IP yang kena rate limit. |
+| `./update.sh` | Update Caddy + plugin. Caddyfile dicek dengan versi baru dulu, baru container diganti. |
+
+Alur biasa:
+- **Menambah atau mengubah domain**: edit `Caddyfile`, lalu `./reload.sh`.
+- **Pindah dari nginx ke Caddy**: `./stop-nginx.sh`, lalu `./logs.sh sertifikat` sampai semua domain
+  "certificate obtained successfully", lalu `./status.sh`.
+- **Ada masalah setelah pindah**: `./start-nginx.sh` untuk kembali ke nginx.
 
 ## Langkah pasang di VPS
 
@@ -173,14 +195,15 @@ termasuk 8080. Hapus di `chrome://net-internals/#hsts`, bagian *Delete domain se
 
 ### Dari tes ke produksi
 ```bash
-sudo systemctl disable --now nginx               # lihat NONAKTIFKAN-NGINX.md
 sed -i -E 's#^http://([a-z0-9.-]+):8080 \{#\1 {#' Caddyfile
 nano Caddyfile                                   # hapus baris "auto_https off"
-docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
+./stop-nginx.sh                                  # cek Caddyfile, matikan nginx + certbot, Caddy pakai 80/443
+./logs.sh sertifikat                             # tunggu "certificate obtained successfully" per domain
+./status.sh                                      # semua domain harus 200 (dijawab Caddy)
 sudo ufw delete allow 8080/tcp
-curl -I https://acc.domainku.com
 ```
-Kalau `auto_https off` masih ada, Caddy tidak mengambil sertifikat dan HTTPS tidak jalan.
+`stop-nginx.sh` menolak jalan selama `auto_https off` masih ada: dengan baris itu Caddy tidak
+mengambil sertifikat dan HTTPS tidak jalan. Kalau ada masalah, kembali ke nginx dengan `./start-nginx.sh`.
 
 ## Menambah app baru (misal `api.domainku.com` -> port 8082)
 
@@ -193,10 +216,11 @@ Kalau `auto_https off` masih ada, Caddy tidak mengambil sertifikat dan HTTPS tid
    	reverse_proxy 127.0.0.1:8082
    }
    ```
-4. Reload, tanpa downtime. Sertifikat domain baru diambil otomatis:
+4. Cek dan reload, tanpa downtime. Sertifikat domain baru diambil otomatis:
    ```bash
    cd ~/proxy
-   docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
+   ./reload.sh                  # sama dengan: docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
+   ./status.sh                  # domain baru harus 200
    ```
 
 ## Yang sudah otomatis (tidak perlu diatur)

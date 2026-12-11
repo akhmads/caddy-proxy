@@ -5,6 +5,11 @@ Caddy depan harus jadi satu-satunya yang memakai port 80 dan 443. Kalau nginx ma
 
 Langkah di bawah mematikan nginx sekarang **dan** mencegahnya menyala lagi setelah server restart.
 
+**Cara cepat:** `./stop-nginx.sh` menjalankan langkah 2, 3 (tanpa `mask`), 4, dan 5 sekaligus, lalu
+Caddy langsung memakai port 80/443. Sebelumnya skrip itu mengecek Caddyfile dulu. Untuk kembali
+ke nginx: `./start-nginx.sh`. Langkah manual di bawah tetap berguna untuk memahami apa yang
+dilakukan skrip, dan untuk nginx di Docker (tidak ditangani skrip).
+
 ## 1. Cek dulu
 
 ```bash
