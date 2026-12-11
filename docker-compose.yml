@@ -12,8 +12,9 @@ services:
     restart: unless-stopped
     network_mode: host
     volumes:
-      # Folder, bukan file tunggal: editor yang menyimpan ke file baru (vim, sed -i) tetap terbaca saat reload.
-      - ./etc/caddy:/etc/caddy:ro
+      # Seluruh folder ini dipasang, bukan file Caddyfile saja: hasil edit lewat vim atau sed -i
+      # (menyimpan ke file baru) baru terbaca saat reload kalau yang dipasang foldernya.
+      - .:/etc/caddy:ro
       # Sertifikat dan kunci akun ACME. Jangan dihapus: tanpa ini sertifikat diminta ulang setiap kali container dibuat.
       - caddy-data:/data
       - caddy-config:/config

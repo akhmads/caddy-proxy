@@ -17,12 +17,18 @@ app masing-masing. Tidak perlu nginx maupun certbot.
 ```
 docker-compose.yml              # container Caddy depan (network_mode: host)
 Dockerfile                      # Caddy resmi + plugin rate limit
-etc/caddy/Caddyfile.example     # template daftar domain -> port app (masuk git)
-etc/caddy/Caddyfile             # config asli per server, salinan template (di-.gitignore)
+Caddyfile.example               # template daftar domain -> port app (masuk git)
+Caddyfile                       # config asli per server, salinan template (di-.gitignore)
+NONAKTIFKAN-NGINX.md            # mematikan nginx permanen supaya port 80/443 kosong
 ```
 
-Caddy hanya membaca `etc/caddy/Caddyfile`. File itu tidak masuk git karena domain dan port
+Caddy hanya membaca `Caddyfile`. File itu tidak masuk git karena domain dan port
 tiap server berbeda. Template-nya tetap aman di `Caddyfile.example`.
+
+Seluruh folder ini dipasang ke container sebagai `/etc/caddy` (read-only), jadi `/etc/caddy/Caddyfile`
+di perintah `caddy reload` adalah file `Caddyfile` di folder ini. Sengaja folder, bukan file
+Caddyfile saja: hasil edit lewat `sed -i` atau vim tidak terbaca saat reload kalau yang dipasang
+hanya satu file.
 
 ## Langkah pasang di VPS
 
@@ -44,6 +50,7 @@ sudo ss -ltnp '( sport = :80 or sport = :443 )'   # siapa yang sedang pakai
 sudo systemctl disable --now nginx                # kalau ada nginx / apache2
 ```
 App Docker yang sebelumnya memakai 80/443 sendiri diubah di langkah 3.
+Detail, nginx di Docker, dan cara menyalakannya lagi: [NONAKTIFKAN-NGINX.md](NONAKTIFKAN-NGINX.md).
 
 ### 3. Atur `.env` tiap app, lalu jalankan
 Untuk app yang punya Caddy di dalamnya (accounting, pipk, dst.):
@@ -89,17 +96,16 @@ Lalu arahkan Caddyfile ke `127.0.0.1:3000`. Kalau pakai Express dan butuh IP asl
 ### 4. Copy folder ini ke VPS dan buat Caddyfile
 `git clone` repo ini ke `~/proxy`, atau copy manual:
 ```bash
-ssh user@IP_VPS 'mkdir -p ~/proxy/etc/caddy'
-scp docker-compose.yml Dockerfile user@IP_VPS:~/proxy/
-scp etc/caddy/Caddyfile.example user@IP_VPS:~/proxy/etc/caddy/
+ssh user@IP_VPS 'mkdir -p ~/proxy'
+scp docker-compose.yml Dockerfile Caddyfile.example user@IP_VPS:~/proxy/
 ```
 Di VPS, salin template, ganti `nama.domain` dengan domain asli, lalu sesuaikan port dengan
 `HTTP_PORT` tiap app:
 ```bash
 cd ~/proxy
-cp etc/caddy/Caddyfile.example etc/caddy/Caddyfile
-sed -i 's/nama\.domain/domainku.com/g' etc/caddy/Caddyfile
-nano etc/caddy/Caddyfile
+cp Caddyfile.example Caddyfile
+sed -i 's/nama\.domain/domainku.com/g' Caddyfile
+nano Caddyfile
 ```
 Opsional: isi `email` di blok paling atas Caddyfile (akun Let's Encrypt).
 
@@ -126,7 +132,7 @@ curl -I https://acc.domainku.com
 
 1. DNS: tambah A record `api` ke IP VPS (lewati kalau sudah pakai wildcard).
 2. `.env` app: `HTTP_PORT=8082`, `HTTPS_PORT=8445`, sisanya seperti langkah 3. Lalu `docker compose up -d`.
-3. Tambah di `etc/caddy/Caddyfile`:
+3. Tambah di `Caddyfile`:
    ```
    api.domainku.com {
    	import keamanan
@@ -178,7 +184,7 @@ docker compose build --pull && docker compose up -d
 
 ## Kalau ada masalah
 - Lihat log: `docker compose logs -f caddy` (dari folder `~/proxy`).
-- **Container caddy restart terus, log `no such file or directory`**: `etc/caddy/Caddyfile`
+- **Container caddy restart terus, log `no such file or directory`**: `Caddyfile`
   belum dibuat. Salin dari `Caddyfile.example` (langkah 4).
 - **502 Bad Gateway**: app mati atau port di Caddyfile salah. Cek `docker ps` dan
   `curl -I http://127.0.0.1:<HTTP_PORT>`.

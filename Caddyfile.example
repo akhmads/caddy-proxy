@@ -1,5 +1,5 @@
-# TEMPLATE. Caddy hanya membaca etc/caddy/Caddyfile (tidak masuk git). Buat sekali di tiap server:
-#   cp etc/caddy/Caddyfile.example etc/caddy/Caddyfile
+# TEMPLATE. Caddy hanya membaca file Caddyfile di folder ini (tidak masuk git). Buat sekali di tiap server:
+#   cp Caddyfile.example Caddyfile
 # lalu ganti domain dan port di file salinan itu.
 #
 # Caddy di depan semua app Docker: HTTPS otomatis dan keamanan dasar untuk setiap domain di bawah.
