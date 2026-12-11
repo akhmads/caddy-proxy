@@ -128,6 +128,60 @@ docker compose logs -f caddy     # tunggu "certificate obtained successfully" pe
 curl -I https://acc.domainku.com
 ```
 
+## Tes dulu di port 8080 (port 80/443 masih dipakai nginx)
+
+Untuk mencoba Caddy depan tanpa mematikan nginx lama, jalankan Caddy di port 8080. Tes ini hanya
+**HTTP**: Let's Encrypt hanya bisa memberi sertifikat lewat port 80/443, jadi HTTPS baru bisa dites
+saat produksi. Proxy, rate limit, blokir `.env`, header, dan log tetap bisa dites.
+
+Pastikan tidak ada app yang memakai port 8080. Di tabel langkah 3, app `web` memakai 8080: untuk tes,
+pakai port lain (misal 8888) di semua perintah di bawah.
+
+1. Di blok paling atas `Caddyfile`, tambahkan `auto_https off`:
+   ```
+   {
+   	order rate_limit before basic_auth
+   	auto_https off
+   }
+   ```
+2. Ubah setiap domain menjadi `http://<domain>:8080`:
+   ```
+   http://acc.domainku.com:8080 {
+   	import keamanan
+   	reverse_proxy 127.0.0.1:8081
+   }
+   ```
+   Atau sekaligus untuk semua domain:
+   ```bash
+   sed -i -E 's#^([a-z0-9.-]+\.[a-z]+) \{#http://\1:8080 {#' Caddyfile
+   ```
+   **`http://` wajib.** Tanpa itu Caddy melayani HTTPS di port 8080 (walaupun ada `auto_https off`),
+   dan browser menampilkan `Client sent an HTTP request to an HTTPS server.`
+3. Buka port 8080 sementara, jalankan, lalu tes:
+   ```bash
+   sudo ufw allow 8080/tcp
+   docker compose up -d --build     # atau reload kalau Caddy sudah jalan
+   curl -I http://acc.domainku.com:8080           # respon dari app
+   curl -I http://acc.domainku.com:8080/.env      # harus 404
+   ```
+
+**Chrome tetap pindah ke `https://` walaupun sudah diketik `http://`**: bukan cache. Server lama di
+port 443 mengirim header HSTS, jadi Chrome mewajibkan HTTPS untuk domain itu di **semua port**,
+termasuk 8080. Hapus di `chrome://net-internals/#hsts`, bagian *Delete domain security policies*
+(isi nama domain, klik Delete, ulangi per domain). Catatan itu muncul lagi setiap kali versi
+`https://` dari server lama dibuka. `curl` tidak terpengaruh HSTS.
+
+### Dari tes ke produksi
+```bash
+sudo systemctl disable --now nginx               # lihat NONAKTIFKAN-NGINX.md
+sed -i -E 's#^http://([a-z0-9.-]+):8080 \{#\1 {#' Caddyfile
+nano Caddyfile                                   # hapus baris "auto_https off"
+docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
+sudo ufw delete allow 8080/tcp
+curl -I https://acc.domainku.com
+```
+Kalau `auto_https off` masih ada, Caddy tidak mengambil sertifikat dan HTTPS tidak jalan.
+
 ## Menambah app baru (misal `api.domainku.com` -> port 8082)
 
 1. DNS: tambah A record `api` ke IP VPS (lewati kalau sudah pakai wildcard).
@@ -192,6 +246,9 @@ docker compose build --pull && docker compose up -d
   provider). Setelah diperbaiki Caddy mencoba ulang sendiri.
 - **Too many redirects**: `SITE_ADDRESS` app masih berisi domain. Ubah ke `:80` lalu
   `docker compose up -d` di folder app.
+- **`Client sent an HTTP request to an HTTPS server.`**: saat tes di port lain, domain di Caddyfile
+  belum diawali `http://` (lihat "Tes dulu di port 8080"). Kalau `http://` sudah ada, `reverse_proxy`
+  menuju port app yang HTTPS (misal `HTTPS_PORT`): arahkan ke `HTTP_PORT`.
 - **`address already in use` saat `docker compose up`**: port 80/443 masih dipakai proses lain
   (langkah 2), atau `HTTPS_PORT` app masih 443.
 - **Semua IP di log app terlihat sebagai 172.x.x.x**: `TRUSTED_PROXIES` app belum `private_ranges`.
