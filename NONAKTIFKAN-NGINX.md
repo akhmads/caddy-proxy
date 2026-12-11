@@ -48,6 +48,27 @@ sudo ss -ltnp '( sport = :80 or sport = :443 )'    # kosong, atau hanya caddy
 
 Untuk benar-benar memastikan, reboot (`sudo reboot`) lalu jalankan tiga perintah di atas lagi.
 
+## 5. Matikan perpanjangan otomatis certbot
+
+Kalau sertifikat lama dibuat dengan certbot, matikan juga timer perpanjangannya. Sertifikat sekarang
+diurus Caddy, jadi certbot tidak dipakai lagi. Kalau dibiarkan, certbot mencoba memperpanjang
+sertifikat lama lewat nginx: gagal dan memenuhi log, dan plugin nginx-nya bisa mencoba menyalakan
+nginx lagi.
+
+```bash
+sudo systemctl disable --now certbot.timer               # certbot dari apt
+sudo systemctl disable --now snap.certbot.renew.timer    # kalau certbot dari snap
+```
+
+Cek tidak ada timer certbot yang tersisa (hasilnya harus kosong):
+
+```bash
+systemctl list-timers | grep -i certbot
+```
+
+Kalau salah satu perintah di atas menjawab `Unit ... does not exist`, berarti certbot memang tidak
+dipasang dengan cara itu. Abaikan saja.
+
 ## Apache
 
 Kalau port 80/443 dipakai Apache, caranya sama:
@@ -82,4 +103,5 @@ Matikan Caddy depan dulu supaya port 80/443 kosong:
 cd ~/proxy && docker compose down       # jangan pakai -v: volume sertifikat ikut terhapus
 sudo systemctl unmask nginx             # hanya kalau tadi di-mask
 sudo systemctl enable --now nginx
+sudo systemctl enable --now certbot.timer               # atau snap.certbot.renew.timer
 ```
