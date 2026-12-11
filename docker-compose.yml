@@ -1,0 +1,27 @@
+# Caddy depan (reverse proxy + HTTPS otomatis) untuk semua app Docker di server ini.
+#   docker compose up -d
+#
+# network_mode: host → Caddy memakai port 80/443 milik server langsung dan bisa mencapai
+# app di 127.0.0.1:<HTTP_PORT>. Karena tidak lewat port publish Docker, aturan UFW tetap berlaku.
+name: proxy
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      # Folder, bukan file tunggal: editor yang menyimpan ke file baru (vim, sed -i) tetap terbaca saat reload.
+      - ./etc/caddy:/etc/caddy:ro
+      # Sertifikat dan kunci akun ACME. Jangan dihapus: tanpa ini sertifikat diminta ulang setiap kali container dibuat.
+      - caddy-data:/data
+      - caddy-config:/config
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  caddy-data:
+  caddy-config:

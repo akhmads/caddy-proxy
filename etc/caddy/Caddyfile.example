@@ -1,0 +1,27 @@
+# TEMPLATE. Caddy hanya membaca etc/caddy/Caddyfile (tidak masuk git). Buat sekali di tiap server:
+#   cp etc/caddy/Caddyfile.example etc/caddy/Caddyfile
+# lalu ganti domain dan port di file salinan itu.
+#
+# Caddy di depan semua app Docker: HTTPS otomatis untuk setiap domain di bawah.
+# Sertifikat Let's Encrypt diambil saat Caddy menyala atau reload, lalu diperpanjang sendiri (tanpa certbot).
+#
+# Syarat tiap domain: record DNS A sudah mengarah ke IP VPS, port 80 dan 443 terbuka.
+# Setelah file ini diubah (dari folder yang berisi docker-compose.yml):
+#   docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
+
+{
+	# Opsional: email akun ACME untuk Let's Encrypt.
+	# email admin@nama.domain
+}
+
+# Port = HTTP_PORT di .env app tersebut. Caddy di dalam app cukup HTTP saja (SITE_ADDRESS=:80).
+# X-Forwarded-For dari browser dibuang dan diganti IP asli pengguna, jadi IP tidak bisa dipalsukan.
+# Batas ukuran upload dan timeout tidak perlu diatur: bawaan Caddy tidak membatasinya.
+
+web.nama.domain {
+	reverse_proxy 127.0.0.1:8080
+}
+
+acc.nama.domain {
+	reverse_proxy 127.0.0.1:8081
+}

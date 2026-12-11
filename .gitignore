@@ -1,0 +1,2 @@
+# Config asli per server: dibuat dari etc/caddy/Caddyfile.example, berisi domain dan port server tersebut.
+/etc/caddy/Caddyfile
