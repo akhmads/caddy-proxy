@@ -1,4 +1,4 @@
-# Caddy reverse proxy: subdomain -> app Docker (HTTPS otomatis)
+# Caddy reverse proxy: subdomain -> app Docker (HTTPS otomatis + rate limit)
 
 ```
 Internet ──HTTPS──► Caddy depan (container, port 80/443 server, sertifikat otomatis)
@@ -7,14 +7,16 @@ Internet ──HTTPS──► Caddy depan (container, port 80/443 server, sertif
                      └── IP VPS / subdomain tak terdaftar ──► koneksi HTTPS ditolak
 ```
 
-Hanya Caddy depan yang memegang HTTPS. App di belakangnya (termasuk Caddy di dalam
-app seperti accounting dan pipk) cukup melayani HTTP biasa di `127.0.0.1`.
-Tidak perlu nginx maupun certbot.
+Tugas Caddy depan hanya **proxy dan keamanan**: HTTPS, rate limit per IP, dan blokir file rahasia.
+App di belakangnya (termasuk Caddy di dalam app seperti accounting dan pipk) cukup melayani
+HTTP biasa di `127.0.0.1`. Batas upload, header CSP, dan batas percobaan login diatur di
+app masing-masing. Tidak perlu nginx maupun certbot.
 
 ## Struktur file
 
 ```
 docker-compose.yml              # container Caddy depan (network_mode: host)
+Dockerfile                      # Caddy resmi + plugin rate limit
 etc/caddy/Caddyfile.example     # template daftar domain -> port app (masuk git)
 etc/caddy/Caddyfile             # config asli per server, salinan template (di-.gitignore)
 ```
@@ -88,7 +90,7 @@ Lalu arahkan Caddyfile ke `127.0.0.1:3000`. Kalau pakai Express dan butuh IP asl
 `git clone` repo ini ke `~/proxy`, atau copy manual:
 ```bash
 ssh user@IP_VPS 'mkdir -p ~/proxy/etc/caddy'
-scp docker-compose.yml user@IP_VPS:~/proxy/
+scp docker-compose.yml Dockerfile user@IP_VPS:~/proxy/
 scp etc/caddy/Caddyfile.example user@IP_VPS:~/proxy/etc/caddy/
 ```
 Di VPS, salin template, ganti `nama.domain` dengan domain asli, lalu sesuaikan port dengan
@@ -115,7 +117,7 @@ Port app (8080, 8081, ...) **tidak perlu** dibuka. Kalau VPS punya firewall dari
 ### 6. Jalankan Caddy depan
 ```bash
 cd ~/proxy
-docker compose up -d
+docker compose up -d --build     # build pertama butuh beberapa menit (unduh builder + plugin)
 docker compose logs -f caddy     # tunggu "certificate obtained successfully" per domain
 curl -I https://acc.domainku.com
 ```
@@ -127,6 +129,7 @@ curl -I https://acc.domainku.com
 3. Tambah di `etc/caddy/Caddyfile`:
    ```
    api.domainku.com {
+   	import keamanan
    	reverse_proxy 127.0.0.1:8082
    }
    ```
@@ -148,6 +151,31 @@ curl -I https://acc.domainku.com
   HTTPS lalu koneksinya ditolak, jadi tidak nyasar ke salah satu app.
 - **IP asli**: `X-Forwarded-For` dari browser dibuang dan diganti IP pengguna.
 
+## Keamanan (blok `(keamanan)` di Caddyfile)
+Setiap domain yang memakai `import keamanan` mendapat:
+- **Rate limit per IP**: maksimal 600 request per menit per IP, dihitung terpisah per domain.
+  Lewat batas, pengguna mendapat `429 Too Many Requests` dengan header `Retry-After`.
+  Angkanya sengaja longgar karena pengguna satu kantor biasanya keluar lewat satu IP yang sama.
+  Ubah `events` / `window` di Caddyfile lalu reload kalau perlu lebih ketat atau longgar.
+- **File rahasia diblokir**: `/.env`, `/.env.*`, `/.git` dan isinya (di path mana pun) langsung
+  `404`, tidak diteruskan ke app.
+- **Header**: `Server` dihapus. `Strict-Transport-Security` (HSTS, 1 tahun) dipasang kalau
+  app belum mengirimnya sendiri.
+- **Log akses** (JSON) di `docker compose logs caddy`. Cookie dan header `Authorization`
+  otomatis disamarkan. Contoh melihat IP yang kena rate limit:
+  ```bash
+  docker compose logs caddy | grep '"status":429'
+  ```
+
+Domain yang tidak memakai `import keamanan` hanya di-proxy, tanpa pengamanan di atas.
+
+## Update Caddy
+Image dibangun dari `Dockerfile`, jadi tidak ikut terupdate lewat `docker compose pull`:
+```bash
+cd ~/proxy
+docker compose build --pull && docker compose up -d
+```
+
 ## Kalau ada masalah
 - Lihat log: `docker compose logs -f caddy` (dari folder `~/proxy`).
 - **Container caddy restart terus, log `no such file or directory`**: `etc/caddy/Caddyfile`
@@ -161,6 +189,10 @@ curl -I https://acc.domainku.com
 - **`address already in use` saat `docker compose up`**: port 80/443 masih dipakai proses lain
   (langkah 2), atau `HTTPS_PORT` app masih 443.
 - **Semua IP di log app terlihat sebagai 172.x.x.x**: `TRUSTED_PROXIES` app belum `private_ranges`.
+- **Pengguna normal kena `429 Too Many Requests`**: batas rate limit terlalu ketat untuk app itu
+  (misal banyak pengguna di balik satu IP kantor). Naikkan `events` di blok `(keamanan)`, lalu reload.
+- **Error `unrecognized directive: rate_limit`**: container masih memakai image Caddy resmi.
+  Jalankan `docker compose up -d --build`.
 
 Folder ini boleh diganti nama atau dipindah: nama project sudah dikunci `name: proxy` di
 `docker-compose.yml`, jadi volume sertifikat tetap terpakai.

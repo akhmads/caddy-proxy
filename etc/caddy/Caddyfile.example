@@ -2,7 +2,7 @@
 #   cp etc/caddy/Caddyfile.example etc/caddy/Caddyfile
 # lalu ganti domain dan port di file salinan itu.
 #
-# Caddy di depan semua app Docker: HTTPS otomatis untuk setiap domain di bawah.
+# Caddy di depan semua app Docker: HTTPS otomatis dan keamanan dasar untuk setiap domain di bawah.
 # Sertifikat Let's Encrypt diambil saat Caddy menyala atau reload, lalu diperpanjang sendiri (tanpa certbot).
 #
 # Syarat tiap domain: record DNS A sudah mengarah ke IP VPS, port 80 dan 443 terbuka.
@@ -10,18 +10,57 @@
 #   docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
 
 {
+	# rate_limit berasal dari plugin (lihat Dockerfile), bukan directive bawaan, jadi urutannya harus ditentukan.
+	order rate_limit before basic_auth
+
 	# Opsional: email akun ACME untuk Let's Encrypt.
 	# email admin@nama.domain
 }
 
+# Keamanan dasar. Pasang di setiap domain dengan "import keamanan".
+# Tugas Caddy ini hanya proxy dan keamanan: batas upload, header CSP, dan batas percobaan login diatur di app masing-masing.
+(keamanan) {
+	# Batas request per IP pengguna, per domain. Lewat batas → 429 Too Many Requests dengan header Retry-After.
+	# Sengaja longgar karena pengguna satu kantor biasanya keluar lewat satu IP yang sama:
+	# tujuannya menahan bot dan banjir request, bukan pemakaian normal.
+	rate_limit {
+		zone per_ip {
+			# Nama domain ikut di kunci: hitungan zone dipakai bersama oleh semua domain, jadi tanpa {host}
+			# pengguna yang kena batas di satu app ikut terblokir di app lain.
+			key {host}_{client_ip}
+			events 600
+			window 1m
+		}
+	}
+
+	# File rahasia yang sering dicari bot tidak pernah diteruskan ke app.
+	@rahasia path */.env */.env.* */.git */.git/*
+	respond @rahasia 404
+
+	header {
+		# Nama dan versi server tidak ditampilkan.
+		-Server
+		# Browser hanya membuka domain ini lewat HTTPS selama setahun. Kalau app sudah mengirim header ini, nilai app yang dipakai.
+		?Strict-Transport-Security "max-age=31536000"
+	}
+	# Respons error dari Caddy sendiri (429 rate limit, 502 app mati) tidak lewat blok header di atas.
+	handle_errors {
+		header -Server
+	}
+
+	# Log akses (JSON) ke `docker compose logs caddy`. Cookie dan Authorization otomatis disamarkan.
+	log
+}
+
 # Port = HTTP_PORT di .env app tersebut. Caddy di dalam app cukup HTTP saja (SITE_ADDRESS=:80).
 # X-Forwarded-For dari browser dibuang dan diganti IP asli pengguna, jadi IP tidak bisa dipalsukan.
-# Batas ukuran upload dan timeout tidak perlu diatur: bawaan Caddy tidak membatasinya.
 
 web.nama.domain {
+	import keamanan
 	reverse_proxy 127.0.0.1:8080
 }
 
 acc.nama.domain {
+	import keamanan
 	reverse_proxy 127.0.0.1:8081
 }
